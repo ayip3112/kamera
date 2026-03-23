@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AlfarCam — Live to OBS</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap');
+
+  :root {
+    --bg: #020409;
+    --surface: #080d16;
+    --card: #0d1520;
+    --border: #1a2d4a;
+    --accent: #00d4ff;
+    --accent2: #ff6b35;
+    --accent3: #39ff14;
+    --text: #c8e0f4;
+    --muted: #4a6a8a;
+    --danger: #ff2d55;
+    --glow: 0 0 20px rgba(0,212,255,0.4);
+    --glow2: 0 0 20px rgba(57,255,20,0.4);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Share Tech Mono', monospace;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Animated grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .scanline {
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 999;
+    opacity: 0.4;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 20px;
+  }
+
+  /* HEADER */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 0 24px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+  }
+
+  .logo {
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 900;
+    font-size: 22px;
+    color: var(--accent);
+    text-shadow: var(--glow);
+    letter-spacing: 2px;
+  }
+
+  .logo span { color: var(--accent2); }
+
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: all 0.3s;
+  }
+  .dot.live { background: var(--danger); box-shadow: 0 0 10px var(--danger); animation: pulse 1.5s infinite; }
+  .dot.ready { background: var(--accent3); box-shadow: 0 0 10px var(--accent3); }
+
+  @keyframes pulse {
+    0%,100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  /* MAIN LAYOUT */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 280px;
+    gap: 20px;
+  }
+
+  @media (max-width: 700px) {
+    .main-grid { grid-template-columns: 1fr; }
+  }
+
+  /* VIDEO PANEL */
+  .video-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .video-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .video-title {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 11px;
+    color: var(--accent);
+    letter-spacing: 1px;
+  }
+
+  .video-wrapper {
+    position: relative;
+    background: #000;
+    aspect-ratio: 16/9;
+  }
+
+  #videoPreview {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .video-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 12px;
+    background: rgba(0,0,0,0.8);
+    transition: opacity 0.3s;
+  }
+
+  .video-overlay.hidden { opacity: 0; pointer-events: none; }
+
+  .cam-icon {
+    font-size: 48px;
+    filter: drop-shadow(0 0 10px var(--accent));
+  }
+
+  .overlay-text {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 12px;
+    color: var(--accent);
+    letter-spacing: 2px;
+    text-align: center;
+  }
+
+  /* Corner overlays when streaming */
+  .corner-tl, .corner-br {
+    position: absolute;
+    width: 20px; height: 20px;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .corner-tl { top: 8px; left: 8px; border-top: 2px solid var(--accent3); border-left: 2px solid var(--accent3); }
+  .corner-br { bottom: 8px; right: 8px; border-bottom: 2px solid var(--accent3); border-right: 2px solid var(--accent3); }
+  .streaming .corner-tl, .streaming .corner-br { opacity: 1; }
+
+  /* REC badge */
+  .rec-badge {
+    position: absolute;
+    top: 10px; right: 10px;
+    background: var(--danger);
+    color: #fff;
+    font-family: 'Orbitron', sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 3px;
+    letter-spacing: 1px;
+    display: none;
+    align-items: center;
+    gap: 5px;
+  }
+  .rec-badge.show { display: flex; }
+
+  /* STATS bar */
+  .stats-bar {
+    display: flex;
+    gap: 16px;
+    padding: 10px 14px;
+    background: var(--card);
+    border-top: 1px solid var(--border);
+    font-size: 10px;
+    color: var(--muted);
+  }
+
+  .stat { display: flex; flex-direction: column; gap: 2px; }
+  .stat-label { opacity: 0.6; font-size: 9px; }
+  .stat-val { color: var(--accent); font-weight: bold; }
+
+  /* CONTROLS PANEL */
+  .controls-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .card-header {
+    padding: 10px 14px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    font-family: 'Orbitron', sans-serif;
+    font-size: 10px;
+    color: var(--accent);
+    letter-spacing: 1px;
+  }
+
+  .card-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+
+  label { font-size: 10px; color: var(--muted); display: block; margin-bottom: 4px; }
+
+  select, input[type=range] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 8px;
+    border-radius: 4px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    outline: none;
+    cursor: pointer;
+    transition: border-color 0.2s;
+  }
+
+  select:focus, select:hover { border-color: var(--accent); }
+
+  input[type=range] {
+    padding: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  .range-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .range-val {
+    font-size: 11px;
+    color: var(--accent);
+    min-width: 36px;
+    text-align: right;
+  }
+
+  /* BUTTONS */
+  .btn {
+    width: 100%;
+    padding: 10px;
+    border: none;
+    border-radius: 5px;
+    font-family: 'Orbitron', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgba(255,255,255,0.1);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .btn:hover::before { opacity: 1; }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #000;
+    box-shadow: 0 0 15px rgba(0,212,255,0.3);
+  }
+  .btn-primary:hover { box-shadow: 0 0 25px rgba(0,212,255,0.6); transform: translateY(-1px); }
+
+  .btn-danger {
+    background: var(--danger);
+    color: #fff;
+    box-shadow: 0 0 15px rgba(255,45,85,0.3);
+  }
+  .btn-danger:hover { box-shadow: 0 0 25px rgba(255,45,85,0.6); }
+
+  .btn-outline {
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+  }
+  .btn-outline:hover { background: rgba(0,212,255,0.1); }
+
+  .btn-green {
+    background: var(--accent3);
+    color: #000;
+    box-shadow: 0 0 15px rgba(57,255,20,0.3);
+  }
+
+  /* OBS CONNECT SECTION */
+  .obs-url-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 10px;
+    font-size: 10px;
+    word-break: break-all;
+    color: var(--accent3);
+    text-shadow: var(--glow2);
+    position: relative;
+  }
+
+  .copy-btn {
+    position: absolute;
+    top: 6px; right: 6px;
+    background: var(--border);
+    border: none;
+    color: var(--text);
+    padding: 3px 6px;
+    border-radius: 3px;
+    font-size: 9px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .copy-btn:hover { background: var(--accent); color: #000; }
+
+  .obs-steps {
+    font-size: 10px;
+    color: var(--muted);
+    line-height: 1.8;
+    padding-left: 2px;
+  }
+
+  .obs-steps li { list-style: none; padding: 2px 0; }
+  .obs-steps li::before { content: '▸ '; color: var(--accent); }
+
+  /* FILTER TOGGLES */
+  .filter-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .filter-btn {
+    padding: 7px 4px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--muted);
+    border-radius: 4px;
+    font-size: 10px;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.2s;
+    font-family: 'Share Tech Mono', monospace;
+  }
+
+  .filter-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(0,212,255,0.08);
+    box-shadow: 0 0 10px rgba(0,212,255,0.15);
+  }
+
+  /* Toast notification */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(80px);
+    background: var(--card);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    padding: 10px 20px;
+    border-radius: 6px;
+    font-size: 11px;
+    transition: transform 0.3s;
+    z-index: 9999;
+    white-space: nowrap;
+    box-shadow: var(--glow);
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* Canvas for filters (hidden) */
+  #filterCanvas { display: none; }
+
+  /* FPS counter */
+  #fpsDisplay { font-variant-numeric: tabular-nums; }
+
+</style>
+</head>
+<body>
+<div class="scanline"></div>
+<canvas id="filterCanvas"></canvas>
+
+<div class="container">
+  <header>
+    <div class="logo">ALFAR<span>CAM</span></div>
+    <div class="status-bar">
+      <div class="dot" id="statusDot"></div>
+      <span id="statusText">STANDBY</span>
+    </div>
+  </header>
+
+  <div class="main-grid">
+
+    <!-- VIDEO PANEL -->
+    <div>
+      <div class="video-panel" id="videoPanel">
+        <div class="video-header">
+          <span class="video-title">LIVE PREVIEW</span>
+          <span id="resLabel">—</span>
+        </div>
+        <div class="video-wrapper" id="videoWrapper">
+          <video id="videoPreview" autoplay muted playsinline></video>
+          <div class="video-overlay" id="videoOverlay">
+            <div class="cam-icon">📷</div>
+            <div class="overlay-text">CAMERA NOT STARTED</div>
+          </div>
+          <div class="corner-tl"></div>
+          <div class="corner-br"></div>
+          <div class="rec-badge" id="recBadge">
+            <div class="dot live"></div> LIVE
+          </div>
+        </div>
+        <div class="stats-bar">
+          <div class="stat"><span class="stat-label">FPS</span><span class="stat-val" id="fpsDisplay">—</span></div>
+          <div class="stat"><span class="stat-label">RES</span><span class="stat-val" id="resDisplay">—</span></div>
+          <div class="stat"><span class="stat-label">FORMAT</span><span class="stat-val" id="fmtDisplay">—</span></div>
+          <div class="stat"><span class="stat-label">MIRROR</span><span class="stat-val" id="mirrorDisplay">OFF</span></div>
+        </div>
+      </div>
+
+      <!-- Camera Controls Row -->
+      <div style="display:flex;gap:10px;margin-top:14px;">
+        <button class="btn btn-primary" id="startBtn">▶ START CAMERA</button>
+        <button class="btn btn-danger" id="stopBtn" style="display:none;">■ STOP</button>
+        <button class="btn btn-outline" id="flipBtn" style="flex:0 0 100px;padding:10px 6px;font-size:10px;">⟺ FLIP</button>
+        <button class="btn btn-outline" id="snapBtn" style="flex:0 0 100px;padding:10px 6px;font-size:10px;">📸 SNAP</button>
+      </div>
+    </div>
+
+    <!-- CONTROLS PANEL -->
+    <div class="controls-panel">
+
+      <!-- CAMERA SELECT -->
+      <div class="card">
+        <div class="card-header">⚙ CAMERA CONFIG</div>
+        <div class="card-body">
+          <div>
+            <label>CAMERA DEVICE</label>
+            <select id="cameraSelect"><option>— Select Camera —</option></select>
+          </div>
+          <div>
+            <label>RESOLUTION</label>
+            <select id="resSelect">
+              <option value="1920x1080">1920×1080 (Full HD)</option>
+              <option value="1280x720" selected>1280×720 (HD)</option>
+              <option value="854x480">854×480 (480p)</option>
+              <option value="640x480">640×480 (VGA)</option>
+            </select>
+          </div>
+          <div>
+            <label>FRAME RATE</label>
+            <select id="fpsSelect">
+              <option value="60">60 FPS</option>
+              <option value="30" selected>30 FPS</option>
+              <option value="24">24 FPS</option>
+              <option value="15">15 FPS</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIDEO ADJUSTMENTS -->
+      <div class="card">
+        <div class="card-header">🎛 ADJUSTMENTS</div>
+        <div class="card-body">
+          <div>
+            <div class="range-row">
+              <label>BRIGHTNESS</label>
+              <span class="range-val" id="brightnessVal">100%</span>
+            </div>
+            <input type="range" id="brightnessSlider" min="0" max="200" value="100">
+          </div>
+          <div>
+            <div class="range-row">
+              <label>CONTRAST</label>
+              <span class="range-val" id="contrastVal">100%</span>
+            </div>
+            <input type="range" id="contrastSlider" min="0" max="200" value="100">
+          </div>
+          <div>
+            <div class="range-row">
+              <label>SATURATION</label>
+              <span class="range-val" id="saturationVal">100%</span>
+            </div>
+            <input type="range" id="saturationSlider" min="0" max="200" value="100">
+          </div>
+          <div>
+            <div class="range-row">
+              <label>ZOOM</label>
+              <span class="range-val" id="zoomVal">1.0×</span>
+            </div>
+            <input type="range" id="zoomSlider" min="100" max="300" value="100">
+          </div>
+        </div>
+      </div>
+
+      <!-- FILTERS -->
+      <div class="card">
+        <div class="card-header">✦ FILTERS</div>
+        <div class="card-body">
+          <div class="filter-grid">
+            <button class="filter-btn active" data-filter="none">NORMAL</button>
+            <button class="filter-btn" data-filter="grayscale">B&W</button>
+            <button class="filter-btn" data-filter="sepia">SEPIA</button>
+            <button class="filter-btn" data-filter="invert">INVERT</button>
+            <button class="filter-btn" data-filter="warm">WARM</button>
+            <button class="filter-btn" data-filter="cool">COOL</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- OBS CONNECT -->
+      <div class="card">
+        <div class="card-header">📡 OBS CONNECTION</div>
+        <div class="card-body">
+          <ul class="obs-steps">
+            <li>Start camera dulu</li>
+            <li>Buka OBS Studio</li>
+            <li>Add Source → Browser</li>
+            <li>Paste URL di bawah ini</li>
+            <li>Set Width/Height sesuai resolusi</li>
+          </ul>
+          <div>
+            <label>BROWSER SOURCE URL</label>
+            <div class="obs-url-box" id="obsUrl" style="min-height:40px;padding-right:50px;">
+              <span id="obsUrlText">—</span>
+              <button class="copy-btn" onclick="copyUrl()">COPY</button>
+            </div>
+          </div>
+          <button class="btn btn-green" id="generateUrlBtn" onclick="generateOBSUrl()">⚡ GENERATE OBS URL</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  let stream = null;
+  let isMirrored = false;
+  let currentFilter = 'none';
+  let fpsInterval = null;
+  let lastTime = 0;
+  let frameCount = 0;
+  let actualFps = 0;
+  let isStreaming = false;
+
+  const video = document.getElementById('videoPreview');
+  const overlay = document.getElementById('videoOverlay');
+  const startBtn = document.getElementById('startBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const statusDot = document.getElementById('statusDot');
+  const statusText = document.getElementById('statusText');
+  const recBadge = document.getElementById('recBadge');
+  const videoPanel = document.getElementById('videoPanel');
+  const cameraSelect = document.getElementById('cameraSelect');
+
+  // ── Enumerate cameras ──
+  async function enumerateCameras() {
+    try {
+      await navigator.mediaDevices.getUserMedia({ video: true });
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cameras = devices.filter(d => d.kind === 'videoinput');
+      cameraSelect.innerHTML = '';
+      cameras.forEach((cam, i) => {
+        const opt = document.createElement('option');
+        opt.value = cam.deviceId;
+        opt.textContent = cam.label || `Camera ${i + 1}`;
+        cameraSelect.appendChild(opt);
+      });
+    } catch (e) {
+      showToast('⚠ Akses kamera ditolak');
+    }
+  }
+
+  enumerateCameras();
+
+  // ── Start Camera ──
+  startBtn.addEventListener('click', async () => {
+    const resVal = document.getElementById('resSelect').value.split('x');
+    const fps = parseInt(document.getElementById('fpsSelect').value);
+    const deviceId = cameraSelect.value;
+
+    const constraints = {
+      video: {
+        deviceId: deviceId ? { exact: deviceId } : undefined,
+        width: { ideal: parseInt(resVal[0]) },
+        height: { ideal: parseInt(resVal[1]) },
+        frameRate: { ideal: fps }
+      }
+    };
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+      video.srcObject = stream;
+      await video.play();
+
+      const track = stream.getVideoTracks()[0];
+      const settings = track.getSettings();
+
+      document.getElementById('resDisplay').textContent = `${settings.width}×${settings.height}`;
+      document.getElementById('resLabel').textContent = `${settings.width}×${settings.height}`;
+      document.getElementById('fmtDisplay').textContent = 'H.264';
+
+      overlay.classList.add('hidden');
+      startBtn.style.display = 'none';
+      stopBtn.style.display = '';
+      recBadge.classList.add('show');
+      videoPanel.classList.add('streaming');
+      statusDot.className = 'dot live';
+      statusText.textContent = 'LIVE';
+      isStreaming = true;
+
+      startFPSCounter();
+      applyVideoFilters();
+      showToast('✓ Kamera aktif!');
+    } catch (e) {
+      showToast('⚠ Gagal membuka kamera: ' + e.message);
+    }
+  });
+
+  // ── Stop Camera ──
+  stopBtn.addEventListener('click', () => {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    video.srcObject = null;
+    stream = null;
+    isStreaming = false;
+
+    overlay.classList.remove('hidden');
+    stopBtn.style.display = 'none';
+    startBtn.style.display = '';
+    recBadge.classList.remove('show');
+    videoPanel.classList.remove('streaming');
+    statusDot.className = 'dot';
+    statusText.textContent = 'STANDBY';
+
+    document.getElementById('fpsDisplay').textContent = '—';
+    document.getElementById('resDisplay').textContent = '—';
+    if (fpsInterval) clearInterval(fpsInterval);
+    showToast('■ Kamera dimatikan');
+  });
+
+  // ── Flip / Mirror ──
+  document.getElementById('flipBtn').addEventListener('click', () => {
+    isMirrored = !isMirrored;
+    video.style.transform = isMirrored ? 'scaleX(-1)' : '';
+    document.getElementById('mirrorDisplay').textContent = isMirrored ? 'ON' : 'OFF';
+  });
+
+  // ── Snapshot ──
+  document.getElementById('snapBtn').addEventListener('click', () => {
+    if (!stream) { showToast('⚠ Camera belum aktif'); return; }
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (isMirrored) {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.filter = buildCSSFilter();
+    ctx.drawImage(video, 0, 0);
+    const a = document.createElement('a');
+    a.href = canvas.toDataURL('image/png');
+    a.download = `alfarcam-snap-${Date.now()}.png`;
+    a.click();
+    showToast('📸 Foto tersimpan!');
+  });
+
+  // ── CSS Filters ──
+  function buildCSSFilter() {
+    const b = document.getElementById('brightnessSlider').value;
+    const c = document.getElementById('contrastSlider').value;
+    const s = document.getElementById('saturationSlider').value;
+    let f = `brightness(${b}%) contrast(${c}%) saturate(${s}%)`;
+    if (currentFilter === 'grayscale') f += ' grayscale(100%)';
+    if (currentFilter === 'sepia') f += ' sepia(100%)';
+    if (currentFilter === 'invert') f += ' invert(100%)';
+    if (currentFilter === 'warm') f += ' sepia(30%) saturate(150%) hue-rotate(-10deg)';
+    if (currentFilter === 'cool') f += ' saturate(80%) hue-rotate(180deg) brightness(90%)';
+    return f;
+  }
+
+  function applyVideoFilters() {
+    const zoom = document.getElementById('zoomSlider').value / 100;
+    const mirror = isMirrored ? 'scaleX(-1)' : '';
+    video.style.filter = buildCSSFilter();
+    video.style.transform = `scale(${zoom}) ${mirror}`;
+  }
+
+  // Sliders
+  ['brightnessSlider','contrastSlider','saturationSlider'].forEach(id => {
+    const slider = document.getElementById(id);
+    const valId = id.replace('Slider','Val');
+    slider.addEventListener('input', () => {
+      document.getElementById(valId).textContent = slider.value + '%';
+      applyVideoFilters();
+    });
+  });
+
+  document.getElementById('zoomSlider').addEventListener('input', function() {
+    document.getElementById('zoomVal').textContent = (this.value/100).toFixed(1) + '×';
+    applyVideoFilters();
+  });
+
+  // Filter buttons
+  document.querySelectorAll('.filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentFilter = btn.dataset.filter;
+      applyVideoFilters();
+    });
+  });
+
+  // ── FPS Counter ──
+  function startFPSCounter() {
+    if (fpsInterval) clearInterval(fpsInterval);
+    let lastTime = performance.now();
+    let frames = 0;
+    function countFrame(now) {
+      frames++;
+      if (now - lastTime >= 1000) {
+        actualFps = Math.round(frames * 1000 / (now - lastTime));
+        document.getElementById('fpsDisplay').textContent = actualFps;
+        frames = 0;
+        lastTime = now;
+      }
+      if (isStreaming) requestAnimationFrame(countFrame);
+    }
+    requestAnimationFrame(countFrame);
+  }
+
+  // ── OBS URL Generator ──
+  function generateOBSUrl() {
+    if (!isStreaming) {
+      showToast('⚠ Start camera dulu sebelum generate URL');
+      return;
+    }
+    const url = window.location.href.replace(/\?.*/, '') + '?obs=1&cam=live';
+    document.getElementById('obsUrlText').textContent = url;
+    showToast('✓ URL siap! Copy dan paste ke OBS Browser Source');
+  }
+
+  function copyUrl() {
+    const url = document.getElementById('obsUrlText').textContent;
+    if (url === '—') { showToast('⚠ Generate URL dulu!'); return; }
+    navigator.clipboard.writeText(url).then(() => showToast('✓ URL ter-copy!'));
+  }
+
+  // ── OBS Mode (query param ?obs=1) ──
+  if (new URLSearchParams(location.search).get('obs') === '1') {
+    document.body.style.background = 'transparent';
+    document.querySelector('.scanline').style.display = 'none';
+    document.querySelector('header').style.display = 'none';
+    document.querySelector('.controls-panel').style.display = 'none';
+    document.querySelector('.main-grid').style.gridTemplateColumns = '1fr';
+    document.getElementById('startBtn').click();
+  }
+
+  // ── Toast ──
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  // ── Virtual Camera via MediaStream API ──
+  // Expose stream to window for advanced use
+  window.getAlfarCamStream = () => stream;
+</script>
+</body>
+</html>
